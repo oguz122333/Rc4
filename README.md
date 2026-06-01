@@ -110,47 +110,7 @@ Columns: Tarih, EvtID, Tur, Kullanici, IP, Port, Servis, EncAdi, Risk, DC
 
 -----
 
-## Common Findings and Fixes
 
-### Service account using RC4
-
-Check msDS-SupportedEncryptionTypes attribute:
-
-```
-Get-ADUser svc_account -Properties msDS-SupportedEncryptionTypes
-```
-
-If value is 0 (not set), the DC defaults to RC4 for SPN-registered accounts.
-
-Fix:
-
-```
-Set-ADUser svc_account -KerberosEncryptionType AES128,AES256
-```
-
-Then restart the service (maintenance window recommended for clusters).
-
-### NTLMv1 from a client or server
-
-NTLMv1 must be disabled via Group Policy:
-
-```
-Computer Configuration > Windows Settings > Security Settings >
-Local Policies > Security Options >
-"Network security: LAN Manager authentication level"
-Set to: "Send NTLMv2 response only. Refuse LM & NTLM"
-```
-
-### SQL Server cluster using RC4
-
-If the source IP belongs to a SQL cluster node:
-
-1. Verify SPNs are correctly registered for the service account
-1. Set AES encryption on the service account (see above)
-1. Restart SQL service during a maintenance window
-1. Run klist purge on the node to clear cached tickets
-
------
 
 ## Notes
 
