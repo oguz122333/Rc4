@@ -1,0 +1,152 @@
+# DC Zayif Sifreleme Izleyici
+
+Domain Controller’larda Windows Guvenlik Olay Gunlukleri okunarak
+RC4, DES ve NTLMv1 kullanan hesaplari tespit eden PowerShell scripti.
+SALT OKUMA - hicbir sistem veya yapilandirma degisikligi yapmaz.
+
+-----
+
+## Gereksinimler
+
+- PowerShell 5.1 veya uzeri
+- Dogrudan Domain Controller uzerinde calistirilmalidir
+- Hesap asagidakilerden birinin uyesi olmalidir:
+ - Domain Admins
+ - Event Log Readers (DC uzerinde lokal)
+- Windows Guvenlik Denetim Politikasinda asagidakiler etkin olmalidir:
+ - Audit Kerberos Authentication Service (4768, 4769)
+ - Audit Logon Events (4624) - NTLMv1 tespiti icin gerekli
+
+-----
+
+## Nasil Calistirilir
+
+DC uzerinde PowerShell acin ve su komutu calistirin:
+
+```
+Set-ExecutionPolicy -Scope Process Bypass
+.\DC-WeakCrypto-Monitor.ps1
+```
+
+Script uc soru sorar:
+
+```
+[1] Kac gunluk log taranacak?
+   [1] Son 1 gun
+   [2] Son 3 gun
+   [3] Son 7 gun
+   [4] Son 30 gun
+   [5] Manuel gir
+
+[2] Hangi DC?
+   [1] Tumu (All DCs)
+   [2] DC01.domain.local
+   [3] DC02.domain.local
+   ...
+
+[3] Hangi zayif sifreleme aranacak?
+   [1] RC4 (0x17/0x18)
+   [2] DES (0x01/0x03)
+   [3] RC4 + DES
+   [4] NTLMv1
+   [5] Hepsi (RC4 + DES + NTLMv1)
+```
+
+-----
+
+## Izlenen Event ID’leri
+
+|Event ID|Aciklama                        |Ne icin       |
+|--------|--------------------------------|--------------|
+|4768    |Kerberos TGT istegi (AS-REQ)    |RC4 / DES     |
+|4769    |Kerberos servis bileti (TGS-REQ)|RC4 / DES     |
+|4624    |Basarili oturum acma            |NTLMv1 tespiti|
+
+-----
+
+## Sifreleme Tipleri
+
+|Hex |Decimal|Ad              |Risk  |
+|----|-------|----------------|------|
+|0x01|1      |DES-CBC-CRC     |KRITIK|
+|0x03|3      |DES-CBC-MD5     |KRITIK|
+|0x17|23     |RC4-HMAC        |YUKSEK|
+|0x18|24     |RC4-HMAC-EXP    |KRITIK|
+|0x12|18     |AES256 (guvenli)|-     |
+|0x11|17     |AES128 (guvenli)|-     |
+
+-----
+
+## Rapor Ciktisi
+
+Tarama tamamlandiginda dort bolum olusur:
+
+1. Genel Ozet
+- Toplam kayit, KRITIK/YUKSEK sayilari, RC4/DES/NTLMv1 dagilimi
+1. Kullanici Bazli Ozet (ilk 20)
+- Kullanici adi, istek sayisi, kaynak IP’ler, tarih araligi, hedef DC
+1. Kaynak IP Bazli Ozet
+- Kaynak IP, istek sayisi, ilgili kullanicilar, servisler, hedef DC
+- SQL cluster node’larini veya eski istemcileri tespit etmek icin kullanisli
+1. Detay Log (son 50 kayit)
+- Tarih/Saat, Tur, Kullanici, Kaynak IP, Port, Sifreleme, Risk, Servis
+
+Sonunda CSV olarak kaydetme secenegi sunulur.
+
+-----
+
+## CSV Disa Aktarma
+
+CSV dosyasi scriptin calistirildigi dizine kaydedilir:
+
+```
+WeakCrypto_20260522_143055.csv
+```
+
+Sutunlar: Tarih, EvtID, Tur, Kullanici, IP, Port, Servis, EncAdi, Risk, DC
+
+-----
+
+## Yaygin Bulgular ve Cozumler
+
+### RC4 kullanan servis hesabi
+
+msDS-SupportedEncryptionTypes degerini kontrol edin:
+
+```
+Get-ADUser svc_hesap -Properties msDS-SupportedEncryptionTypes
+```
+
+Deger 0 (bos) ise DC, SPN kayitli hesaplar icin RC4’e dusuyor demektir.
+
+Cozum:
+
+```
+Set-ADUser svc_hesap -KerberosEncryptionType AES128,AES256
+```
+
+Sonra servisi yeniden baslatin (cluster’larda bakim penceresi onerilir).
+
+
+
+### SQL Server cluster RC4 kullaniyor
+
+Kaynak IP SQL cluster node’una aitse:
+
+1. Servis hesabinin SPN kayitlarini dogrulayin
+1. Servis hesabina AES encryption set edin (yukari bakiniz)
+1. SQL servisini bakim penceresi sirasinda yeniden baslatin
+1. Node uzerinde klist purge ile eski ticket’lari temizleyin
+
+-----
+
+
+-----
+
+## Notlar
+
+- Script, olay gunlugu sorgulari icin XML FilterXPath kullanir.
+ Yalnizca eslesen olaylar Windows Event Log motoru tarafindan dondurulur.
+ Tum olaylar yuklenip PowerShell’de filtrelenmez, bu nedenle hizlidir.
+- DC basina maksimum 10000 olay taranir. Gerekirse scriptte degistirin.
+- Script hicbir degisiklik yapmaz, yalnizca okur.
